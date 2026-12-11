@@ -45,6 +45,8 @@ class WinbotStatus:
     error_codes: tuple[int, ...] = ()
     auto_spray: bool | None = None
     volume: int | None = None  # voice volume 0-63
+    voice_language: str | None = None  # getVoice using
+    voice_languages: tuple[str, ...] | None = None  # getVoice support
     out_of_water: bool | None = None  # only known from onSprayInfo
     serial_number: str | None = None
     firmware: str | None = None  # SVER
@@ -127,7 +129,12 @@ def apply_section(status: WinbotStatus, name: str, data: dict[str, Any]) -> Winb
             # water 0 = out of water (confirmed by the robot's voice prompt).
             changes["out_of_water"] = not _bool(data["water"])
     elif key == "Voice":
-        changes = {"volume": data.get("value")}
+        support = data.get("support")
+        changes = {
+            "volume": data.get("value"),
+            "voice_language": data.get("using"),
+            "voice_languages": tuple(support.split(",")) if isinstance(support, str) and support else None,
+        }
     elif key == "RobotInfo":
         changes = {
             "serial_number": data.get("SN"),

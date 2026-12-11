@@ -69,6 +69,58 @@ def _mode_from_status(status: WinbotStatus) -> str | None:
     return MODE_NAMES.get(status.router) if status.router else None
 
 
+# The chosen mode lives on the coordinator, so other entities can share it.
+def selected_mode(coordinator: WinbotCoordinator) -> str:
+    """Mode Start will use."""
+    return getattr(coordinator, "selected_mode", DEFAULT_MODE)
+
+
+def current_mode(coordinator: WinbotCoordinator) -> str:
+    """Mode in use while cleaning; otherwise the mode Start will use."""
+    if coordinator.data.is_active and (current := _mode_from_status(coordinator.data)):
+        return current
+    return selected_mode(coordinator)
+
+
+async def async_run(coordinator: WinbotCoordinator, method: str, **kwargs: Any) -> None:
+    """Run a vacuum command (they all need the robot on the glass)."""
+    try:
+        await coordinator.async_run_command(method, needs_glass=True, **kwargs)
+    except WinbotError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="command_failed",
+            translation_placeholders={"error": str(err)},
+        ) from err
+
+
+async def async_start_mode(coordinator: WinbotCoordinator, name: str) -> None:
+    """Start a clean in the given mode."""
+    mode = MODES[name]
+    await async_run(
+        coordinator,
+        "start",
+        mode=mode.mode,
+        border=mode.border,
+        duration=mode.duration,
+        direction=getattr(coordinator, "start_direction", "normal"),
+    )
+
+
+async def async_apply_mode(coordinator: WinbotCoordinator, name: str) -> None:
+    """Pick the cleaning mode; switches immediately if already cleaning."""
+    if name not in MODES:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="unknown_mode",
+            translation_placeholders={"mode": name, "modes": ", ".join(MODES)},
+        )
+    coordinator.selected_mode = name
+    if coordinator.data.activity in (Activity.CLEANING, Activity.PAUSED):
+        await async_start_mode(coordinator, name)
+    coordinator.async_update_listeners()
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: WinbotConfigEntry,
@@ -96,7 +148,6 @@ class WinbotVacuum(WinbotEntity, StateVacuumEntity):
         """Initialize."""
         super().__init__(coordinator, StateVacuumEntityDescription(key="vacuum"))
         self._attr_fan_speed_list = list(MODES)
-        self._selected = DEFAULT_MODE
 
     @property
     def available(self) -> bool:
@@ -114,32 +165,20 @@ class WinbotVacuum(WinbotEntity, StateVacuumEntity):
     @property
     def fan_speed(self) -> str | None:
         """Mode in use while cleaning; otherwise the mode Start will use."""
-        if self.coordinator.data.is_active and (current := _mode_from_status(self.coordinator.data)):
-            return current
-        return self._selected
+        return current_mode(self.coordinator)
 
     async def _run(self, method: str, **kwargs: Any) -> None:
-        try:
-            # Every vacuum command needs the robot on the glass. Picking a mode while
-            # idle doesn't send anything, so it works any time.
-            await self.coordinator.async_run_command(method, needs_glass=True, **kwargs)
-        except WinbotError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
-            ) from err
+        await async_run(self.coordinator, method, **kwargs)
 
     async def _start(self, name: str) -> None:
-        mode = MODES[name]
-        await self._run("start", mode=mode.mode, border=mode.border, duration=mode.duration)
+        await async_start_mode(self.coordinator, name)
 
     async def async_start(self) -> None:
         """Start a clean in the selected mode, or resume if paused."""
         if self.coordinator.data.activity is Activity.PAUSED:
             await self._run("resume")
         else:
-            await self._start(self._selected)
+            await self._start(selected_mode(self.coordinator))
 
     async def async_pause(self) -> None:
         """Pause."""
@@ -163,14 +202,4 @@ class WinbotVacuum(WinbotEntity, StateVacuumEntity):
 
     async def async_set_fan_speed(self, fan_speed: str, **kwargs: Any) -> None:
         """Pick the cleaning mode; switches immediately if already cleaning."""
-        if fan_speed not in MODES:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="unknown_mode",
-                translation_placeholders={"mode": fan_speed, "modes": ", ".join(MODES)},
-            )
-        self._selected = fan_speed
-        if self.coordinator.data.activity in (Activity.CLEANING, Activity.PAUSED):
-            await self._start(fan_speed)
-        else:
-            self.async_write_ha_state()
+        await async_apply_mode(self.coordinator, fan_speed)

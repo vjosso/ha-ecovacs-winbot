@@ -12,6 +12,7 @@ from its advertisements.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Callable
 import logging
 import time
@@ -91,6 +92,10 @@ class WinbotCoordinator(DataUpdateCoordinator[WinbotStatus]):
         self._active_poll: CALLBACK_TYPE | None = None
         self._event_listeners: list[Callable[[str, dict[str, object] | None], None]] = []
         self.data = WinbotStatus()
+        # Mode the vacuum's Start uses.
+        self.selected_mode = "Deep"
+        # Starting direction sent with start (normal / left / right).
+        self.start_direction = "normal"
         self.stats = WinbotStats()
         # Lifetime counters only change with a clean or a charge, so they're read on
         # connect and after those, not on every status check.
@@ -285,7 +290,21 @@ class WinbotCoordinator(DataUpdateCoordinator[WinbotStatus]):
             # The unavailable callback was skipped while connected, so check here.
             self._mark_off()
             return
+        self._forget_attached()
         self._schedule_check()  # get back in
+        self.async_update_listeners()
+
+    @callback
+    def _forget_attached(self) -> None:
+        """Make "attached" unknown when the robot stops answering.
+
+        Otherwise a stale "off" keeps refusing starts after the robot was put on the glass.
+        """
+        if self.data.attached is None:
+            return
+        self.data = dataclasses.replace(self.data, attached=None)
+        if self.client is not None:
+            self.client.status = dataclasses.replace(self.client.status, attached=None)
         self.async_update_listeners()
 
     @callback
@@ -373,6 +392,7 @@ class WinbotCoordinator(DataUpdateCoordinator[WinbotStatus]):
                 status = await client.get_info()
             except WinbotError as err:
                 _LOGGER.debug("%s: status check failed: %s", self.address, err)
+                self._forget_attached()
                 return
             self._handle_new_status(status)
             if self._stats_due:
@@ -457,6 +477,13 @@ class WinbotCoordinator(DataUpdateCoordinator[WinbotStatus]):
                 # Fresh connection: get the full status first, so the UI is
                 # current right away and pause/stop use the real cleaning mode.
                 self._handle_new_status(await client.get_info())
+            if needs_glass and self.data.attached is False:
+                # The value may be stale (missed push, dropped link): ask again before refusing.
+                try:
+                    self._handle_new_status(await client.get_info())
+                except WinbotError as err:
+                    _LOGGER.debug("%s: refreshing before %s failed: %s", self.address, method, err)
+                    self._forget_attached()
             if needs_glass and self.data.attached is False:
                 raise ServiceValidationError(translation_domain=DOMAIN, translation_key="not_on_glass")
             await getattr(client, method)(*args, **kwargs)

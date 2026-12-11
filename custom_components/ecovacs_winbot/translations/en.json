@@ -126,6 +126,9 @@
           "app": "App or Home Assistant",
           "work_complete": "Work complete"
         }
+      },
+      "last_clean_duration": {
+        "name": "Last clean duration"
       }
     },
     "switch": {
@@ -134,6 +137,34 @@
       },
       "connection": {
         "name": "Bluetooth connection"
+      }
+    },
+    "select": {
+      "start_direction": {
+        "name": "Starting direction",
+        "state": {
+          "normal": "Normal",
+          "left": "Left",
+          "right": "Right"
+        }
+      },
+      "voice_language": {
+        "name": "Voice language",
+        "state": {
+          "fr": "Français",
+          "en": "English",
+          "de": "Deutsch",
+          "it": "Italiano",
+          "es": "Español",
+          "pl": "Polski",
+          "ru": "Русский",
+          "tr": "Türkçe",
+          "he": "עברית",
+          "zh": "中文（普通话）",
+          "hk": "中文（粤语）",
+          "ko": "한국어",
+          "ja": "日本語"
+        }
       }
     }
   },
@@ -146,6 +177,9 @@
     },
     "not_on_glass": {
       "message": "The Winbot isn't attached to the glass."
+    },
+    "language_not_changed": {
+      "message": "The Winbot didn't change language (still {language})."
     }
   },
   "services": {

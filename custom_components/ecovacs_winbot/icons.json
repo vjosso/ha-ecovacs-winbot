@@ -85,6 +85,9 @@
           "app": "mdi:cellphone",
           "work_complete": "mdi:check-circle"
         }
+      },
+      "last_clean_duration": {
+        "default": "mdi:timer-outline"
       }
     },
     "switch": {
@@ -99,6 +102,14 @@
         "state": {
           "off": "mdi:bluetooth-off"
         }
+      }
+    },
+    "select": {
+      "start_direction": {
+        "default": "mdi:arrow-decision"
+      },
+      "voice_language": {
+        "default": "mdi:translate"
       }
     }
   },

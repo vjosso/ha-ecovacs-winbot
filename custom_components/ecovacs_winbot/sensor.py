@@ -6,13 +6,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from homeassistant.components.sensor import (
+    RestoreSensor,
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import UnitOfTime, PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import TRIGGERS
@@ -113,6 +115,7 @@ async def async_setup_entry(
             WinbotSignalSensor(coordinator),
             *(WinbotSensor(coordinator, d) for d in SENSORS),
             *(WinbotStatsSensor(coordinator, d) for d in STATS_SENSORS),
+            WinbotLastCleanDurationSensor(coordinator),
         ]
     )
 
@@ -201,3 +204,46 @@ class WinbotSignalSensor(WinbotEntity, SensorEntity):
     def native_value(self) -> int | None:
         """Return the RSSI in dBm."""
         return self.coordinator.rssi
+
+
+class WinbotLastCleanDurationSensor(WinbotEntity, RestoreSensor):
+    """Last clean duration, from started to finished / returned / interrupted."""
+
+    available_when_off = True
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: WinbotCoordinator) -> None:
+        """Initialize."""
+        super().__init__(
+            coordinator,
+            SensorEntityDescription(key="last_clean_duration", translation_key="last_clean_duration"),
+        )
+        self._started_at = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last value and listen for clean events."""
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_sensor_data()) is not None:
+            self._attr_native_value = last.native_value
+        self.async_on_remove(self.coordinator.async_add_event_listener(self._on_event))
+
+    @callback
+    def _on_event(self, event_type: str, _attributes: dict[str, object] | None) -> None:
+        now = dt_util.utcnow()
+        if event_type == "started":
+            self._started_at = now
+        elif event_type in ("finished", "returned", "interrupted") and self._started_at is not None:
+            self._attr_native_value = round((now - self._started_at).total_seconds() / 60, 1)
+            self._attr_extra_state_attributes = {
+                "debut": self._started_at.isoformat(),
+                "fin": now.isoformat(),
+                "fin_type": event_type,
+            }
+            self._started_at = None
+            self.async_write_ha_state()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """The value only changes on events."""

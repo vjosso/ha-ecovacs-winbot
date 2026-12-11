@@ -273,6 +273,11 @@ class WinbotClient:
         reply = await self.request("setVoice", {"value": value})
         self.status = apply_section(self.status, "setVoice", reply.data or {"value": value})
 
+    async def set_voice_language(self, language: str) -> None:
+        """Experimental: set the voice language (the app's command for it was never captured)."""
+        reply = await self.request("setVoice", {"using": language})
+        self.status = apply_section(self.status, "setVoice", reply.data or {})
+
     async def set_auto_spray(self, enabled: bool) -> None:
         """Turn automatic spraying on or off."""
         reply = await self.request("setSprayInfo", {"auto": int(enabled)})
