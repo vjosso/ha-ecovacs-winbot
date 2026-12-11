@@ -140,6 +140,16 @@
       }
     },
     "select": {
+      "mode": {
+        "name": "Cleaning mode selection",
+        "state": {
+          "deep": "Deep",
+          "edge": "Edge",
+          "spot": "Spot",
+          "timed_5": "5 minutes",
+          "timed_10": "10 minutes"
+        }
+      },
       "start_direction": {
         "name": "Starting direction",
         "state": {

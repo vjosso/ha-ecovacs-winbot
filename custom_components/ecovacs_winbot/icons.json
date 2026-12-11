@@ -105,6 +105,9 @@
       }
     },
     "select": {
+      "mode": {
+        "default": "mdi:tune-variant"
+      },
       "start_direction": {
         "default": "mdi:arrow-decision"
       },
